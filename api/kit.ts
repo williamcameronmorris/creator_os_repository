@@ -1,4 +1,4 @@
-import { buildMeta, injectHead, SLUG_RE, type KitPayloadLite } from './_meta';
+import { buildMeta, injectHead, SLUG_RE, type KitPayloadLite } from './_meta.js';
 
 /**
  * /kit/:slug — the same app shell, with the kit's link-preview tags.
