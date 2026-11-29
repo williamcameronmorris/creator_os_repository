@@ -396,7 +396,7 @@ export function QuickQuote({ onDealSaved }: QuickQuoteProps) {
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
+          <div className={`grid grid-cols-1 sm:grid-cols-3 gap-3 ${quote.breakdown.minimumApplied ? 'mb-3' : 'mb-6'}`}>
             <div className="p-5 border border-border">
               <div className="t-micro mb-2">Low</div>
               <div className="font-mono text-2xl text-foreground" style={{ letterSpacing: '-0.02em' }}>
@@ -418,6 +418,12 @@ export function QuickQuote({ onDealSaved }: QuickQuoteProps) {
               </div>
             </div>
           </div>
+
+          {quote.breakdown.minimumApplied && (
+            <p className="t-body mb-6">
+              Raised to your {fmt(quote.breakdown.minimumFee)} minimum fee. The views alone price lower than that.
+            </p>
+          )}
 
           {/* Breakdown */}
           <div className="mb-6 border-t border-border pt-4">

@@ -7,6 +7,25 @@ export const CPM_TIERS = {
   specialized: 40,
 };
 
+// The creator's chosen tier (or custom CPM) anchors the Standard quote.
+// Low and Stretch sit at a fixed band around it. 0.5 / 1.5 keeps the spread
+// the calculator always had (a Standard-tier creator still gets $10 / $20 / $30).
+export const QUOTE_BAND = {
+  low: 0.5,
+  stretch: 1.5,
+};
+
+// No quote goes below this, so a small channel never gets a few-dollar number.
+// Applied to each final quote (low, standard and stretch) after add-ons.
+export const MIN_QUOTE_FEE = 250;
+
+export function resolveAnchorCPM(profile: Pick<Profile, 'cpm_tier' | 'cpm_custom'>): number {
+  if (profile.cpm_tier === 'custom') {
+    return profile.cpm_custom && profile.cpm_custom > 0 ? profile.cpm_custom : CPM_TIERS.conservative;
+  }
+  return CPM_TIERS[profile.cpm_tier as keyof typeof CPM_TIERS] ?? CPM_TIERS.conservative;
+}
+
 export const OBJECTIVE_MULTIPLIERS = {
   Awareness: { default: 1.0, low: 1.0, high: 1.1 },
   Repurposing: { default: 1.15, low: 1.1, high: 1.3 },
@@ -56,6 +75,8 @@ export type PricingInput = {
   exclusivityType?: 'loose' | 'tight';
   exclusivityMonths?: number;
   rushLevel?: 'None' | 'Standard' | 'Extreme';
+  /** Overrides MIN_QUOTE_FEE. Pass 0 to turn the floor off. */
+  minimumFee?: number;
 };
 
 export type PricingOutput = {
@@ -64,6 +85,9 @@ export type PricingOutput = {
   stretch: number;
   breakdown: {
     expectedViews: number;
+    anchorCPM: number;
+    minimumFee: number;
+    minimumApplied: boolean;
     baseFee: {
       low: number;
       standard: number;
@@ -82,7 +106,7 @@ export type PricingOutput = {
 // nothing in Patra v1 calls it; the CPM-based `calculatePricing` is the engine.
 
 export function calculatePricing(input: PricingInput): PricingOutput {
-  const { profile, shortFormPosts, longFormPosts, longFormFactor, objective, paidUsageDays, whitelistingDays, exclusivityType, exclusivityMonths, rushLevel } = input;
+  const { profile, shortFormPosts, longFormPosts, longFormFactor, objective, paidUsageDays, whitelistingDays, exclusivityType, exclusivityMonths, rushLevel, minimumFee = MIN_QUOTE_FEE } = input;
 
   const expectedShortViews =
     shortFormPosts.youtube * profile.youtube_shorts_avg_views +
@@ -95,18 +119,13 @@ export function calculatePricing(input: PricingInput): PricingOutput {
 
   const totalExpectedViews = expectedShortViews + expectedLongViews;
 
-  const getCPM = (tier: 'conservative' | 'standard' | 'premium') => {
-    if (profile.cpm_tier === 'custom' && profile.cpm_custom) {
-      return profile.cpm_custom;
-    }
-    return CPM_TIERS[tier];
-  };
-
+  const anchorCPM = resolveAnchorCPM(profile);
   const objectiveMultiplier = OBJECTIVE_MULTIPLIERS[objective];
+  const thousands = totalExpectedViews / 1000;
 
-  const baseFeeLow = (totalExpectedViews / 1000) * getCPM('conservative') * objectiveMultiplier.low;
-  const baseFeeStandard = (totalExpectedViews / 1000) * getCPM('standard') * objectiveMultiplier.default;
-  const baseFeeStretch = (totalExpectedViews / 1000) * getCPM('premium') * objectiveMultiplier.high;
+  const baseFeeLow = thousands * anchorCPM * QUOTE_BAND.low * objectiveMultiplier.low;
+  const baseFeeStandard = thousands * anchorCPM * objectiveMultiplier.default;
+  const baseFeeStretch = thousands * anchorCPM * QUOTE_BAND.stretch * objectiveMultiplier.high;
 
   const addOns = {
     paidUsage: { low: 0, high: 0 },
@@ -149,12 +168,21 @@ export function calculatePricing(input: PricingInput): PricingOutput {
   const totalStandard = baseFeeStandard + (addOns.paidUsage.low + addOns.paidUsage.high) / 2 + (addOns.whitelisting.low + addOns.whitelisting.high) / 2 + (addOns.exclusivity.low + addOns.exclusivity.high) / 2 + (addOns.rush.low + addOns.rush.high) / 2;
   const totalStretch = baseFeeStretch + addOns.paidUsage.high + addOns.whitelisting.high + addOns.exclusivity.high + addOns.rush.high;
 
+  const floor = Math.max(0, minimumFee);
+  const low = Math.max(Math.round(totalLow), floor);
+  const standard = Math.max(Math.round(totalStandard), floor);
+  const stretch = Math.max(Math.round(totalStretch), floor);
+  const minimumApplied = floor > 0 && Math.round(totalLow) < floor;
+
   return {
-    low: Math.round(totalLow),
-    standard: Math.round(totalStandard),
-    stretch: Math.round(totalStretch),
+    low,
+    standard,
+    stretch,
     breakdown: {
       expectedViews: Math.round(totalExpectedViews),
+      anchorCPM,
+      minimumFee: floor,
+      minimumApplied,
       baseFee: {
         low: Math.round(baseFeeLow),
         standard: Math.round(baseFeeStandard),
