@@ -48,3 +48,13 @@ describe('PlatformCards', () => {
     expect(render(<PlatformCards total={0} platforms={[]} />).container.innerHTML).toBe('');
   });
 });
+
+describe('PlatformCards fallback', () => {
+  it('shows median views, labelled, for a platform with no follower figure', () => {
+    const { container } = render(
+      <PlatformCards total={0} platforms={[platform({ platform: 'tiktok', followers: null, median_views: 613 })]} />,
+    );
+    expect(container.textContent).toContain('613');
+    expect(container.textContent).toContain('TikTok median views');
+  });
+});

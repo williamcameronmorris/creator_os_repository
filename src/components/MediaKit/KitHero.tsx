@@ -25,7 +25,7 @@ export function KitHero({ kit, slug }: { kit: PublicKit; slug: string }) {
               key={u}
               src={u}
               alt=""
-              className="w-full h-full object-cover grayscale opacity-30"
+              className="w-full h-full object-cover grayscale opacity-50"
               onError={() => setBroken((prev) => new Set(prev).add(u))}
             />
           ))}
@@ -34,9 +34,9 @@ export function KitHero({ kit, slug }: { kit: PublicKit; slug: string }) {
       <div
         aria-hidden="true"
         className="absolute inset-0"
-        style={{ background: 'linear-gradient(180deg, rgba(26,24,22,0.55) 0%, rgba(26,24,22,0.92) 70%, #1A1816 100%)' }}
+        style={{ background: 'linear-gradient(180deg, rgba(26,24,22,0.35) 0%, rgba(26,24,22,0.8) 60%, #1A1816 100%)' }}
       />
-      <div className="relative max-w-5xl mx-auto px-5 sm:px-8 pt-16 pb-12 sm:pt-28 sm:pb-16 flex flex-col sm:flex-row sm:items-end gap-6 sm:gap-10">
+      <div className="relative max-w-5xl mx-auto px-5 sm:px-8 pt-28 pb-12 sm:pt-48 sm:pb-16 flex flex-col sm:flex-row sm:items-end gap-6 sm:gap-10">
         {k.avatar_url && (
           <img
             src={k.avatar_url}
@@ -47,7 +47,7 @@ export function KitHero({ kit, slug }: { kit: PublicKit; slug: string }) {
         )}
         <div className="min-w-0">
           <p className="t-micro" style={{ color: 'var(--accent)' }}>MEDIA KIT</p>
-          <h1 className="font-bold tracking-tight leading-[0.92] mt-3 text-5xl sm:text-7xl break-words">
+          <h1 className="font-bold tracking-tight leading-[0.92] mt-3 text-6xl sm:text-8xl break-words">
             {name.lead}
             {name.last && (
               <>

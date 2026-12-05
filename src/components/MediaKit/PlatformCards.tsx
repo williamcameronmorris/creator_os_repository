@@ -4,7 +4,8 @@ import { PLATFORM_ICONS, platformLabel } from './platformMeta';
 
 /**
  * The headline number and one card per platform: the biggest thing on the
- * page after the name. The total only counts platforms that have a follower
+ * page after the name. A platform with no follower figure shows its median
+ * views instead, labelled as such, rather than an empty card. The total only counts platforms that have a follower
  * figure, and the line under it says which, so nobody reads 153K as "across
  * all seven".
  */
@@ -37,6 +38,11 @@ export function PlatformCards({ platforms, total }: { platforms: PublicKitPlatfo
                   <>
                     <div className="text-3xl font-bold tabular-nums leading-none">{fmtCompact(p.followers)}</div>
                     <p className="text-sm text-muted-foreground mt-1">{platformLabel(p.platform)} {label}</p>
+                  </>
+                ) : (p.median_views ?? p.avg_views) != null ? (
+                  <>
+                    <div className="text-3xl font-bold tabular-nums leading-none">{fmtCompact((p.median_views ?? p.avg_views)!)}</div>
+                    <p className="text-sm text-muted-foreground mt-1">{platformLabel(p.platform)} median views</p>
                   </>
                 ) : (
                   <div className="text-lg font-bold leading-tight">{platformLabel(p.platform)}</div>
