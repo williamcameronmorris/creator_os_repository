@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { signMediaUrls } from "../_shared/media.ts";
 import { optionalUser } from "../_shared/auth.ts";
+import { MAX_PARTNERS, toPublicPartners, type PartnerRow } from "./partners.ts";
 
 /**
  * public-media-kit
@@ -21,6 +22,7 @@ import { optionalUser } from "../_shared/auth.ts";
  * YouTube on the default brand); otherwise the kit's own per-platform
  * manual figure is used and labelled as such. Engagement, post counts, average
  * views and top posts come from the Post for Me feed for every platform.
+ * Brands worked with come from media_kit_partners, typed by the creator.
  */
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -159,7 +161,7 @@ async function buildPayload(supabase: SupabaseClient, kit: KitRow) {
     .filter((c) => c && typeof c.platform === "string" && c.visible !== false);
   const visible = configs.map((c) => c.platform);
 
-  const [profileRes, accountsRes, metricsRes, postsRes, ratesRes] = await Promise.all([
+  const [profileRes, accountsRes, metricsRes, postsRes, ratesRes, partnersRes] = await Promise.all([
     // Explicit columns only. profiles carries plaintext tokens.
     supabase
       .from("profiles")
@@ -193,6 +195,17 @@ async function buildPayload(supabase: SupabaseClient, kit: KitRow) {
       .eq("media_kit_id", kit.id)
       .eq("is_visible", true)
       .order("sort_order", { ascending: true }),
+    // Scoped to the kit's own owner and brand as well as the kit, so a row can
+    // only ever show on the kit it was written for.
+    supabase
+      .from("media_kit_partners")
+      .select("name, logo_url, website_url, deal_type, year, post_url")
+      .eq("media_kit_id", kit.id)
+      .eq("brand_id", kit.brand_id)
+      .eq("user_id", kit.user_id)
+      .eq("is_visible", true)
+      .order("sort_order", { ascending: true })
+      .limit(MAX_PARTNERS),
   ]);
 
   const profile = (profileRes.data ?? {}) as Record<string, string | null>;
@@ -354,6 +367,14 @@ async function buildPayload(supabase: SupabaseClient, kit: KitRow) {
   // the public avatars bucket and pass through unchanged.
   const [avatar_url] = await signMediaUrls(supabase, [kit.avatar_url || profile.avatar_url || null]);
 
+  // A missing table (function deployed ahead of the migration) or any other
+  // error leaves the section out rather than failing the whole kit.
+  if (partnersRes.error) console.error("public-media-kit partners:", partnersRes.error.message);
+  // Logos are uploaded to the public avatars bucket, so they are NOT signed:
+  // signing on the service role would turn any media-bucket path a creator
+  // typed in into a working link to that file, whoever owns it.
+  const partners = toPublicPartners((partnersRes.error ? [] : partnersRes.data ?? []) as PartnerRow[]);
+
   return {
     kit: {
       slug: kit.slug,
@@ -374,6 +395,7 @@ async function buildPayload(supabase: SupabaseClient, kit: KitRow) {
     totals,
     platforms,
     rates: ratesRes.data ?? [],
+    partners,
     top_posts,
     top_posts_limit: limit,
     stats_as_of,

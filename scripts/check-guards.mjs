@@ -136,7 +136,7 @@ const BRAND_SCOPED_TABLES = [
   'comments', 'content_post_metrics_daily', 'content_posts', 'content_workflow_stages',
   'deal_activities', 'deal_contracts', 'deal_fit_checks', 'deal_invoices', 'deal_performance_reports',
   'deal_production_checklist', 'deal_renewals', 'deal_reports', 'deal_stages', 'deal_templates',
-  'deals', 'media_kit_leads', 'media_kit_rates', 'media_kits', 'media_library',
+  'deals', 'media_kit_leads', 'media_kit_partners', 'media_kit_rates', 'media_kits', 'media_library',
   'pfm_account_snapshots', 'platform_metrics', 'playbook_tasks', 'post_analytics',
   'revenue_records', 'saved_content_ideas', 'suggested_times_cache', 'user_content_profiles',
 ];

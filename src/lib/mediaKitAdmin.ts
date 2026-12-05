@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import type { DealType } from './mediaKit';
 
 /**
  * Owner-side media kit helpers: the editor and the leads inbox.
@@ -67,6 +68,20 @@ export interface MediaKitRateRow {
   is_visible: boolean;
 }
 
+export interface MediaKitPartnerRow {
+  id?: string;
+  name: string;
+  logo_url: string | null;
+  website_url: string | null;
+  deal_type: DealType | null;
+  year: number | null;
+  post_url: string | null;
+  sort_order: number;
+  is_visible: boolean;
+}
+
+export const DEAL_TYPES: DealType[] = ['ugc', 'sponsorship', 'affiliate', 'gifted'];
+
 export interface MediaKitLeadRow {
   id: string;
   brand_name: string | null;
@@ -85,6 +100,8 @@ const KIT_SELECT =
   'stale_after_days, view_count, updated_at';
 
 const RATE_SELECT = 'id, label, description, price_cents, price_prefix, currency, platform, sort_order, is_visible';
+
+const PARTNER_SELECT = 'id, name, logo_url, website_url, deal_type, year, post_url, sort_order, is_visible';
 
 /** "Hey Cam!" → "hey-cam". Pads to the 3-char minimum so a short brand name still yields a valid slug. */
 export function slugFromName(name: string): string {
@@ -166,6 +183,80 @@ export function centsToDollars(cents: number | null): string {
 }
 
 /**
+ * What a creator types into a link field → what the page can safely link to.
+ * "fender.com" → "https://fender.com/", "" → null, "javascript:…" → null.
+ * The table's CHECK constraints and the public function enforce http(s) too;
+ * this keeps the editor from saving something they would reject.
+ */
+export function normalizeLink(input: string | null | undefined): string | null {
+  const s = (input ?? '').trim();
+  if (!s) return null;
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(s) ? s : `https://${s.replace(/^\/+/, '')}`;
+  try {
+    const u = new URL(withScheme);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    if (!u.hostname.includes('.')) return null;
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
+/** A URL our own upload produced: kept as is if it is http(s), else dropped. */
+function uploadedUrl(u: string | null): string | null {
+  if (!u) return null;
+  try {
+    const p = new URL(u).protocol;
+    return p === 'https:' || p === 'http:' ? u : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Partner rows as saved: blank names dropped, text trimmed, links normalized,
+ * order taken from the list. Throws with a sentence the creator can act on
+ * when a link they typed cannot be used, rather than silently dropping it.
+ */
+export function cleanPartners(partners: MediaKitPartnerRow[]): MediaKitPartnerRow[] {
+  return partners
+    .filter((p) => p.name.trim())
+    .map((p, i) => {
+      const name = p.name.trim().slice(0, 80);
+      const website_url = normalizeLink(p.website_url);
+      const post_url = normalizeLink(p.post_url);
+      if (p.website_url?.trim() && !website_url) throw new Error(`The website for ${name} isn't a link a brand can open.`);
+      if (p.post_url?.trim() && !post_url) throw new Error(`The post link for ${name} isn't a link a brand can open.`);
+      return {
+        ...(p.id ? { id: p.id } : {}),
+        name,
+        logo_url: uploadedUrl(p.logo_url),
+        website_url,
+        deal_type: p.deal_type && DEAL_TYPES.includes(p.deal_type) ? p.deal_type : null,
+        year: typeof p.year === 'number' && p.year >= 2000 && p.year <= 2100 ? p.year : null,
+        post_url,
+        sort_order: i,
+        is_visible: p.is_visible,
+      };
+    });
+}
+
+function checkKitImage(file: File) {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw new Error('Choose a JPG, PNG or WebP image.');
+  if (file.size > 5 * 1024 * 1024) throw new Error('Keep the image under 5 MB.');
+}
+
+async function uploadPublicImage(path: string, file: File): Promise<string> {
+  const { data, error } = await supabase.storage.from('avatars').upload(path, file, { cacheControl: '3600', upsert: false });
+  if (error) throw new Error(error.message);
+  return supabase.storage.from('avatars').getPublicUrl(data.path).data.publicUrl;
+}
+
+function imageExt(file: File): string {
+  return (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+}
+
+/**
  * The creator image: a logo for a brand like Gibsunday, a headshot for a
  * personal one. A kit page is public and has no session, so this goes to the
  * public `avatars` bucket (images only, 5 MB) under the user's folder, and
@@ -173,13 +264,14 @@ export function centsToDollars(cents: number | null): string {
  * would need a signed link a brand could not get.
  */
 export async function uploadKitAvatar(userId: string, brandId: string, file: File): Promise<string> {
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw new Error('Choose a JPG, PNG or WebP image.');
-  if (file.size > 5 * 1024 * 1024) throw new Error('Keep the image under 5 MB.');
-  const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
-  const path = `${userId}/kit/${brandId}-${Date.now()}.${ext}`;
-  const { data, error } = await supabase.storage.from('avatars').upload(path, file, { cacheControl: '3600', upsert: false });
-  if (error) throw new Error(error.message);
-  return supabase.storage.from('avatars').getPublicUrl(data.path).data.publicUrl;
+  checkKitImage(file);
+  return uploadPublicImage(`${userId}/kit/${brandId}-${Date.now()}.${imageExt(file)}`, file);
+}
+
+/** A partner's logo. Same public bucket and limits as the kit image, its own folder. */
+export async function uploadPartnerLogo(userId: string, brandId: string, file: File): Promise<string> {
+  checkKitImage(file);
+  return uploadPublicImage(`${userId}/kit/partners/${brandId}-${Date.now()}.${imageExt(file)}`, file);
 }
 
 export function kitUrl(slug: string): string {
@@ -279,6 +371,34 @@ export async function saveRates(
   const { data, error } = await supabase.from('media_kit_rates').upsert(rows, { onConflict: 'id' }).select(RATE_SELECT);
   if (error) throw new Error(friendlyKitError(error));
   return ((data ?? []) as MediaKitRateRow[]).sort((a, b) => a.sort_order - b.sort_order);
+}
+
+export async function listPartners(kitId: string): Promise<MediaKitPartnerRow[]> {
+  const { data, error } = await supabase
+    .from('media_kit_partners')
+    .select(PARTNER_SELECT)
+    .eq('media_kit_id', kitId)
+    .order('sort_order', { ascending: true });
+  if (error) throw new Error(friendlyKitError(error));
+  return (data ?? []) as MediaKitPartnerRow[];
+}
+
+/** Persist the whole partner list, the same way saveRates persists the rate card. */
+export async function savePartners(
+  kit: { id: string; user_id: string; brand_id: string },
+  partners: MediaKitPartnerRow[],
+  deletedIds: string[],
+): Promise<MediaKitPartnerRow[]> {
+  const cleaned = cleanPartners(partners);
+  if (deletedIds.length) {
+    const { error } = await supabase.from('media_kit_partners').delete().in('id', deletedIds);
+    if (error) throw new Error(friendlyKitError(error));
+  }
+  const rows = cleaned.map((p) => ({ ...p, media_kit_id: kit.id, user_id: kit.user_id, brand_id: kit.brand_id }));
+  if (rows.length === 0) return [];
+  const { data, error } = await supabase.from('media_kit_partners').upsert(rows, { onConflict: 'id' }).select(PARTNER_SELECT);
+  if (error) throw new Error(friendlyKitError(error));
+  return ((data ?? []) as MediaKitPartnerRow[]).sort((a, b) => a.sort_order - b.sort_order);
 }
 
 export async function listLeads(brandId: string): Promise<MediaKitLeadRow[]> {

@@ -77,6 +77,7 @@ const USER_TABLES = [
   'default_snippet_favorites',
   // media kit
   'media_kit_leads',
+  'media_kit_partners',
   'media_kit_rates',
   'media_kits',
   // media, metrics, connections

@@ -4,6 +4,7 @@ import { AtSign } from 'lucide-react';
 import { Eyebrow, StatNumber, Takeaway } from '../components/ui/tac';
 import { StatGrid } from '../components/MediaKit/StatGrid';
 import { RateCard } from '../components/MediaKit/RateCard';
+import { PartnerList } from '../components/MediaKit/PartnerList';
 import { PostGrid } from '../components/MediaKit/PostGrid';
 import { ContactForm } from '../components/MediaKit/ContactForm';
 import { PLATFORM_ICONS } from '../components/MediaKit/platformMeta';
@@ -129,6 +130,7 @@ export function PublicMediaKit() {
         <Takeaway>Numbers on this page were last updated {fmtDate(kit.stats_as_of)}.</Takeaway>
       )}
 
+      <PartnerList partners={kit.partners} />
       <RateCard rates={kit.rates} />
       <PostGrid posts={kit.top_posts} limit={kit.top_posts_limit} />
       <ContactForm slug={slug} kit={k} />

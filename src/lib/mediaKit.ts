@@ -35,6 +35,25 @@ export interface PublicKitRate {
   platform: string | null;
 }
 
+export type DealType = 'ugc' | 'sponsorship' | 'affiliate' | 'gifted';
+
+/** A brand the creator has worked with. Links are http(s) only by the time they get here. */
+export interface PublicKitPartner {
+  name: string;
+  logo_url: string | null;
+  website_url: string | null;
+  deal_type: DealType | null;
+  year: number | null;
+  post_url: string | null;
+}
+
+export const DEAL_TYPE_LABEL: Record<DealType, string> = {
+  ugc: 'UGC',
+  sponsorship: 'Sponsorship',
+  affiliate: 'Affiliate',
+  gifted: 'Gifted',
+};
+
 export interface PublicKitPost {
   platform: string;
   thumbnail_url: string;
@@ -59,6 +78,8 @@ export interface PublicKit {
   totals: { followers: number };
   platforms: PublicKitPlatform[];
   rates: PublicKitRate[];
+  /** Optional: a function deployed before this field existed does not send it. */
+  partners?: PublicKitPartner[];
   /** Candidates, a few more than the limit, so a dead thumbnail can be dropped without a gap. */
   top_posts: PublicKitPost[];
   top_posts_limit: number;
