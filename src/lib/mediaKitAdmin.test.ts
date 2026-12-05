@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   slugFromName, normalizeConfigs, dollarsToCents, centsToDollars, friendlyKitError, SLUG_RE, KIT_PLATFORMS,
+  normalizeLink, cleanPartners, parseTags, DEAL_TYPES, type MediaKitPartnerRow,
 } from './mediaKitAdmin';
 
 describe('media kit admin helpers', () => {
@@ -56,5 +57,66 @@ describe('media kit admin helpers', () => {
       .toMatch(/already has a media kit/);
     expect(friendlyKitError({ code: '23514', message: 'check' })).toMatch(/3 to 32/);
     expect(friendlyKitError(null)).toBe('Something went wrong.');
+  });
+});
+
+describe('media kit partners', () => {
+  const partner = (over: Partial<MediaKitPartnerRow> = {}): MediaKitPartnerRow => ({
+    name: 'Fender',
+    logo_url: null,
+    website_url: null,
+    deal_type: null,
+    year: null,
+    post_url: null,
+    sort_order: 0,
+    is_visible: true,
+    ...over,
+  });
+
+  it('turns what a creator types into a link a brand can open', () => {
+    expect(normalizeLink('fender.com')).toBe('https://fender.com/');
+    expect(normalizeLink('  https://www.instagram.com/p/abc/ ')).toBe('https://www.instagram.com/p/abc/');
+    expect(normalizeLink('http://example.com/x')).toBe('http://example.com/x');
+    expect(normalizeLink('')).toBeNull();
+    expect(normalizeLink(null)).toBeNull();
+    expect(normalizeLink('javascript:alert(1)')).toBeNull();
+    expect(normalizeLink('mailto:a@b.com')).toBeNull();
+    expect(normalizeLink('not a link')).toBeNull();
+  });
+
+  it('cleans the list in its current order and drops blank names', () => {
+    const out = cleanPartners([
+      partner({ id: 'a', name: ' Fender ', website_url: 'fender.com', deal_type: 'sponsorship', year: 2026, sort_order: 5 }),
+      partner({ name: '   ' }),
+      partner({ name: 'Veritas Guitars', post_url: 'instagram.com/p/xyz', is_visible: false, sort_order: 0 }),
+    ]);
+    expect(out).toHaveLength(2);
+    expect(out[0]).toMatchObject({ id: 'a', name: 'Fender', website_url: 'https://fender.com/', deal_type: 'sponsorship', year: 2026, sort_order: 0 });
+    expect(out[1]).toMatchObject({ name: 'Veritas Guitars', post_url: 'https://instagram.com/p/xyz', is_visible: false, sort_order: 1 });
+    expect(out[1]).not.toHaveProperty('id');
+  });
+
+  it('refuses to save a link that cannot be opened instead of quietly dropping it', () => {
+    expect(() => cleanPartners([partner({ website_url: 'javascript:alert(1)' })])).toThrow(/website for Fender/);
+    expect(() => cleanPartners([partner({ post_url: 'nope' })])).toThrow(/post link for Fender/);
+  });
+
+  it('only keeps uploaded logos that are web links, and only known deal types', () => {
+    const [p] = cleanPartners([
+      partner({ logo_url: 'data:image/png;base64,AAAA', deal_type: 'bribe' as MediaKitPartnerRow['deal_type'], year: 1990 }),
+    ]);
+    expect(p.logo_url).toBeNull();
+    expect(p.deal_type).toBeNull();
+    expect(p.year).toBeNull();
+    expect(DEAL_TYPES).toEqual(['ugc', 'sponsorship', 'affiliate', 'gifted']);
+  });
+});
+
+describe('media kit tags', () => {
+  it('reads comma-separated tags the way the page will show them', () => {
+    expect(parseTags('Guitar gear, tone demos ,, Guitar Gear')).toEqual(['Guitar gear', 'tone demos']);
+    expect(parseTags('')).toEqual([]);
+    expect(parseTags('a,b,c,d,e,f,g,h')).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+    expect(parseTags('x'.repeat(40))[0]).toHaveLength(24);
   });
 });

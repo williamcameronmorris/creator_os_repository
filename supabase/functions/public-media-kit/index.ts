@@ -2,6 +2,8 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { signMediaUrls } from "../_shared/media.ts";
 import { optionalUser } from "../_shared/auth.ts";
+import { MAX_PARTNERS, toPublicPartners, type PartnerRow } from "./partners.ts";
+import { cleanTags, postTitle } from "./format.ts";
 
 /**
  * public-media-kit
@@ -21,6 +23,7 @@ import { optionalUser } from "../_shared/auth.ts";
  * YouTube on the default brand); otherwise the kit's own per-platform
  * manual figure is used and labelled as such. Engagement, post counts, average
  * views and top posts come from the Post for Me feed for every platform.
+ * Brands worked with come from media_kit_partners, typed by the creator.
  */
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -89,6 +92,10 @@ interface KitRow {
   contact_label: string;
   stale_after_days: number;
   theme: string;
+  tags: string[] | null;
+  email_subscribers: number | null;
+  email_subscribers_at: string | null;
+  show_email_list: boolean | null;
 }
 
 interface MetricRow {
@@ -109,11 +116,14 @@ interface PostRow {
   views: number | null;
   likes: number | null;
   comments: number | null;
+  title: string | null;
+  caption: string | null;
 }
 
 const KIT_COLUMNS =
   "id, brand_id, user_id, slug, display_name, headline, bio, avatar_url, location, website, platforms, " +
-  "show_top_posts, top_posts_limit, contact_mode, contact_email, contact_url, contact_label, stale_after_days, theme";
+  "show_top_posts, top_posts_limit, contact_mode, contact_email, contact_url, contact_label, stale_after_days, theme, tags, " +
+  "email_subscribers, email_subscribers_at, show_email_list";
 
 /** Case-insensitive exact match. `_` is a LIKE wildcard, so escape it. */
 async function findKit(supabase: SupabaseClient, slug: string): Promise<KitRow | null> {
@@ -159,7 +169,7 @@ async function buildPayload(supabase: SupabaseClient, kit: KitRow) {
     .filter((c) => c && typeof c.platform === "string" && c.visible !== false);
   const visible = configs.map((c) => c.platform);
 
-  const [profileRes, accountsRes, metricsRes, postsRes, ratesRes] = await Promise.all([
+  const [profileRes, accountsRes, metricsRes, postsRes, ratesRes, partnersRes] = await Promise.all([
     // Explicit columns only. profiles carries plaintext tokens.
     supabase
       .from("profiles")
@@ -179,7 +189,7 @@ async function buildPayload(supabase: SupabaseClient, kit: KitRow) {
     visible.length
       ? supabase
         .from("content_posts")
-        .select("id, platform, platform_post_id, platform_url, thumbnail_url, published_at, views, likes, comments")
+        .select("id, platform, platform_post_id, platform_url, thumbnail_url, published_at, views, likes, comments, title, caption")
         .eq("brand_id", kit.brand_id)
         .eq("status", "published")
         .in("platform", visible)
@@ -189,10 +199,21 @@ async function buildPayload(supabase: SupabaseClient, kit: KitRow) {
       : Promise.resolve({ data: [] as PostRow[], error: null }),
     supabase
       .from("media_kit_rates")
-      .select("label, description, price_cents, price_prefix, currency, platform")
+      .select("label, description, price_cents, price_prefix, currency, platform, is_bundle")
       .eq("media_kit_id", kit.id)
       .eq("is_visible", true)
       .order("sort_order", { ascending: true }),
+    // Scoped to the kit's own owner and brand as well as the kit, so a row can
+    // only ever show on the kit it was written for.
+    supabase
+      .from("media_kit_partners")
+      .select("name, logo_url, website_url, deal_type, year, post_url")
+      .eq("media_kit_id", kit.id)
+      .eq("brand_id", kit.brand_id)
+      .eq("user_id", kit.user_id)
+      .eq("is_visible", true)
+      .order("sort_order", { ascending: true })
+      .limit(MAX_PARTNERS),
   ]);
 
   const profile = (profileRes.data ?? {}) as Record<string, string | null>;
@@ -226,14 +247,17 @@ async function buildPayload(supabase: SupabaseClient, kit: KitRow) {
     let followers_source: "synced" | "manual" | null = null;
     let followers_as_of: string | null = null;
     if (cfg.show_followers !== false) {
-      if (fresh) {
-        followers = fresh.followers_count;
-        followers_source = "synced";
-        followers_as_of = fresh.date;
-      } else if (typeof cfg.followers_override === "number" && cfg.followers_override > 0) {
+      // A figure the creator typed wins over the sync: they typed it because
+      // the synced one is wrong or missing (a direct grant on the wrong
+      // channel, say), and it is dated on the page either way.
+      if (typeof cfg.followers_override === "number" && cfg.followers_override > 0) {
         followers = Math.round(cfg.followers_override);
         followers_source = "manual";
         followers_as_of = cfg.followers_override_at ?? null;
+      } else if (fresh) {
+        followers = fresh.followers_count;
+        followers_source = "synced";
+        followers_as_of = fresh.date;
       } else if (followersRow) {
         // Stale but real. stats_stale tells the page to date it.
         followers = followersRow.followers_count;
@@ -273,12 +297,13 @@ async function buildPayload(supabase: SupabaseClient, kit: KitRow) {
       ? round1(Number(erRow.avg_engagement_rate))
       : null;
 
-    // All-time post count comes from a direct grant (Instagram, YouTube) or the
-    // creator's own figure. The number of posts WE have synced is not the same
-    // thing and must not be shown as if it were.
-    const total_posts: number | null = latest?.total_posts && latest.total_posts > 0
-      ? latest.total_posts
-      : typeof cfg.posts_override === "number" && cfg.posts_override > 0 ? Math.round(cfg.posts_override) : null;
+    // All-time post count comes from the creator's own figure or a direct grant
+    // (Instagram, YouTube); the typed figure wins, as with followers. The number
+    // of posts WE have synced is not the same thing and must not be shown as if
+    // it were.
+    const total_posts: number | null = typeof cfg.posts_override === "number" && cfg.posts_override > 0
+      ? Math.round(cfg.posts_override)
+      : latest?.total_posts && latest.total_posts > 0 ? latest.total_posts : null;
     const as_of = latest?.date ?? null;
     if (as_of && (!newestStatDate || as_of > newestStatDate)) newestStatDate = as_of;
 
@@ -324,6 +349,9 @@ async function buildPayload(supabase: SupabaseClient, kit: KitRow) {
           published_at: x.published_at,
           metric_label,
           metric_value,
+          views: views > 0 ? views : null,
+          likes: (x.likes ?? 0) > 0 ? x.likes : null,
+          title: postTitle(x.title, x.caption),
         };
       })
       .sort((a, b) => b.metric_value - a.metric_value);
@@ -354,6 +382,14 @@ async function buildPayload(supabase: SupabaseClient, kit: KitRow) {
   // the public avatars bucket and pass through unchanged.
   const [avatar_url] = await signMediaUrls(supabase, [kit.avatar_url || profile.avatar_url || null]);
 
+  // A missing table (function deployed ahead of the migration) or any other
+  // error leaves the section out rather than failing the whole kit.
+  if (partnersRes.error) console.error("public-media-kit partners:", partnersRes.error.message);
+  // Logos are uploaded to the public avatars bucket, so they are NOT signed:
+  // signing on the service role would turn any media-bucket path a creator
+  // typed in into a working link to that file, whoever owns it.
+  const partners = toPublicPartners((partnersRes.error ? [] : partnersRes.data ?? []) as PartnerRow[]);
+
   return {
     kit: {
       slug: kit.slug,
@@ -364,6 +400,10 @@ async function buildPayload(supabase: SupabaseClient, kit: KitRow) {
       location: kit.location,
       website: kit.website || profile.website || null,
       theme: kit.theme,
+      tags: cleanTags(kit.tags),
+      email_list: kit.show_email_list !== false && typeof kit.email_subscribers === "number" && kit.email_subscribers > 0
+        ? { subscribers: Math.round(kit.email_subscribers), as_of: kit.email_subscribers_at }
+        : null,
       contact: {
         mode: kit.contact_mode,
         label: kit.contact_label,
@@ -374,6 +414,7 @@ async function buildPayload(supabase: SupabaseClient, kit: KitRow) {
     totals,
     platforms,
     rates: ratesRes.data ?? [],
+    partners,
     top_posts,
     top_posts_limit: limit,
     stats_as_of,

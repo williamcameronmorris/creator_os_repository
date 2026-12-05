@@ -33,7 +33,28 @@ export interface PublicKitRate {
   price_prefix: string | null;
   currency: string;
   platform: string | null;
+  /** A package offer, set apart on the page. Optional: older functions don't send it. */
+  is_bundle?: boolean;
 }
+
+export type DealType = 'ugc' | 'sponsorship' | 'affiliate' | 'gifted';
+
+/** A brand the creator has worked with. Links are http(s) only by the time they get here. */
+export interface PublicKitPartner {
+  name: string;
+  logo_url: string | null;
+  website_url: string | null;
+  deal_type: DealType | null;
+  year: number | null;
+  post_url: string | null;
+}
+
+export const DEAL_TYPE_LABEL: Record<DealType, string> = {
+  ugc: 'UGC',
+  sponsorship: 'Sponsorship',
+  affiliate: 'Affiliate',
+  gifted: 'Gifted',
+};
 
 export interface PublicKitPost {
   platform: string;
@@ -42,6 +63,10 @@ export interface PublicKitPost {
   published_at: string | null;
   metric_label: 'views' | 'likes';
   metric_value: number;
+  /** Optional: older functions don't send these. */
+  views?: number | null;
+  likes?: number | null;
+  title?: string | null;
 }
 
 export interface PublicKit {
@@ -54,11 +79,17 @@ export interface PublicKit {
     location: string | null;
     website: string | null;
     theme: string;
+    /** Niche chips under the name. Optional: older functions don't send it. */
+    tags?: string[];
+    /** Newsletter size the creator typed, when shown. Optional: older functions don't send it. */
+    email_list?: { subscribers: number; as_of: string | null } | null;
     contact: { mode: 'form' | 'email' | 'link'; label: string; email: string | null; url: string | null };
   };
   totals: { followers: number };
   platforms: PublicKitPlatform[];
   rates: PublicKitRate[];
+  /** Optional: a function deployed before this field existed does not send it. */
+  partners?: PublicKitPartner[];
   /** Candidates, a few more than the limit, so a dead thumbnail can be dropped without a gap. */
   top_posts: PublicKitPost[];
   top_posts_limit: number;
@@ -151,4 +182,18 @@ export function fmtMoney(cents: number | null, currency = 'USD', prefix: string 
 export function fmtDate(iso: string): string {
   const d = new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso);
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+}
+
+/** ['Instagram'] → "Instagram"; two → "A and B"; three or more with the Oxford comma. */
+export function listJoin(items: string[]): string {
+  if (items.length <= 1) return items[0] ?? '';
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
+}
+
+/** "Guitar Dave" → { lead: 'Guitar', last: 'Dave' }; one word → { lead: 'Cam', last: '' }. */
+export function splitName(name: string): { lead: string; last: string } {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length < 2) return { lead: parts[0] ?? '', last: '' };
+  return { lead: parts.slice(0, -1).join(' '), last: parts[parts.length - 1] };
 }

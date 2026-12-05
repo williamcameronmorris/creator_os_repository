@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { requireServiceOrCron, requireUser } from "../_shared/auth.ts";
+import { brandForGrant, type GrantAccount, type GrantBrand } from "../_shared/grantBrand.ts";
 
 /**
  * youtube-sync
@@ -97,13 +98,17 @@ Deno.serve(async (req: Request) => {
     const supabase = createClient(supabaseUrl, supabaseKey);
 
     // Follower counts are per brand, and brands are isolated. The direct grant
-    // lives on profiles (one per user), so v1 attributes it to the owner's
-    // default brand (brands.is_default). Office > Connections will let this be
-    // reassigned explicitly later.
-    const { data: brand, error: brandErr } = await supabase
-      .from("brands").select("id").eq("owner_id", userId)
-      .eq("is_default", true).maybeSingle();
-    if (brandErr || !brand) throw new Error(`No brand for user ${userId}; the brands backfill has not run`);
+    // lives on profiles (one per user); which brand it belongs to is decided
+    // after the channel is known, by matching it to the brands' mapped YouTube
+    // accounts (see _shared/grantBrand.ts).
+    const { data: brands, error: brandErr } = await supabase
+      .from("brands").select("id, is_default").eq("owner_id", userId);
+    if (brandErr || !brands?.length) throw new Error(`No brand for user ${userId}; the brands backfill has not run`);
+    const { data: mappedAccounts } = await supabase
+      .from("brand_social_accounts")
+      .select("brand_id, platform, username")
+      .in("brand_id", brands.map((b) => b.id))
+      .eq("platform", "youtube");
 
     // Always read tokens from the profile, never trust tokens from the body.
     const { data: profile } = await supabase
@@ -169,26 +174,42 @@ Deno.serve(async (req: Request) => {
       { onConflict: "user_id,platform" }
     );
 
-    // followers_count and total_posts ONLY. See the header.
-    const { error: metricsError } = await supabase.from("platform_metrics").upsert(
-      {
-        user_id: userId,
-        brand_id: brand.id,
-        platform: "youtube",
-        date: today,
-        followers_count: subscriberCount,
-        total_posts: totalVideoCount,
-      },
-      { onConflict: "brand_id,platform,date,social_account_key" }
+    // The channel decides the brand. A grant for a personal channel must not
+    // land on the main brand's numbers (it did: a 108-subscriber channel showed
+    // on a different brand's media kit). No match means no write.
+    const brandId = brandForGrant(
+      brands as GrantBrand[],
+      (mappedAccounts ?? []) as GrantAccount[],
+      "youtube",
+      [channel.snippet?.title, channel.snippet?.customUrl],
     );
 
-    if (metricsError) console.error("platform_metrics upsert error:", metricsError);
+    // followers_count and total_posts ONLY. See the header.
+    let metricsError: { message: string } | null = null;
+    if (brandId) {
+      const { error } = await supabase.from("platform_metrics").upsert(
+        {
+          user_id: userId,
+          brand_id: brandId,
+          platform: "youtube",
+          date: today,
+          followers_count: subscriberCount,
+          total_posts: totalVideoCount,
+        },
+        { onConflict: "brand_id,platform,date,social_account_key" }
+      );
+      metricsError = error;
+      if (error) console.error("platform_metrics upsert error:", error);
+    } else {
+      console.warn(`youtube-sync: channel "${channel.snippet?.title}" matches none of the user's brands; subscriber count not written`);
+    }
 
     return new Response(
       JSON.stringify({
         success: true,
         subscriberCount,
         totalVideos: totalVideoCount,
+        brandId,
         metricsError: metricsError?.message ?? null,
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
