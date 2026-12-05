@@ -168,6 +168,9 @@ export function MediaKitEditor() {
         contact_url: draft.contact_url?.trim() || null,
         contact_label: draft.contact_label?.trim() || 'Contact for collabs',
         tags: parseTags(tagsText),
+        email_subscribers: draft.email_subscribers,
+        email_subscribers_at: draft.email_subscribers_at,
+        show_email_list: draft.show_email_list,
       });
       const nextRates = await saveRates(kit, rates, deletedRateIds);
       setKit(saved);
@@ -457,7 +460,7 @@ export function MediaKitEditor() {
       <section className="bg-card border border-border p-6 space-y-4">
         <div className="t-micro">02 · Platforms and numbers</div>
         <p className="t-micro text-muted-foreground">
-          Follower and post counts sync for {Array.from(SYNCED_FOLLOWER_PLATFORMS).map(platformLabel).join(' and ')} on your default brand. For the others, type the numbers from the app itself; the page shows the date you entered them, and leaves a stat out rather than guess.
+          Follower and post counts sync for {Array.from(SYNCED_FOLLOWER_PLATFORMS).map(platformLabel).join(' and ')} when the connected account matches this brand. For the others, or when a synced number is wrong, type the number from the app itself: a number you type wins, and the page shows the date you entered it.
         </p>
         <div>
           {draft.platforms.map((c) => {
@@ -482,43 +485,40 @@ export function MediaKitEditor() {
                           <span className="t-micro text-muted-foreground">{label}</span>
                         </label>
                       ))}
-                      {!synced && (
-                        <>
-                          {c.show_followers && (
-                            <label className="flex items-center gap-2">
-                              <span className="t-micro text-muted-foreground">{c.platform === 'youtube' ? 'Subscribers' : 'Followers'} =</span>
-                              <input
-                                type="number"
-                                min={0}
-                                className={`${small} w-28`}
-                                value={c.followers_override ?? ''}
-                                onChange={(e) =>
-                                  setPlatform(c.platform, {
-                                    followers_override: e.target.value === '' ? null : Math.max(0, Math.round(Number(e.target.value))),
-                                    followers_override_at: new Date().toISOString(),
-                                  })
-                                }
-                                placeholder="type it"
-                              />
-                            </label>
-                          )}
-                          <label className="flex items-center gap-2">
-                            <span className="t-micro text-muted-foreground">Posts =</span>
-                            <input
-                              type="number"
-                              min={0}
-                              className={`${small} w-24`}
-                              value={c.posts_override ?? ''}
-                              onChange={(e) =>
-                                setPlatform(c.platform, {
-                                  posts_override: e.target.value === '' ? null : Math.max(0, Math.round(Number(e.target.value))),
-                                })
-                              }
-                              placeholder="type it"
-                            />
-                          </label>
-                        </>
+                      {c.show_followers && (
+                        <label className="flex items-center gap-2">
+                          <span className="t-micro text-muted-foreground">{c.platform === 'youtube' ? 'Subscribers' : 'Followers'} =</span>
+                          <input
+                            type="number"
+                            min={0}
+                            className={`${small} w-28`}
+                            value={c.followers_override ?? ''}
+                            onChange={(e) =>
+                              setPlatform(c.platform, {
+                                followers_override: e.target.value === '' ? null : Math.max(0, Math.round(Number(e.target.value))),
+                                followers_override_at: new Date().toISOString(),
+                              })
+                            }
+                            placeholder={synced ? 'synced' : 'type it'}
+                            title={synced ? 'Leave blank to use the synced number' : undefined}
+                          />
+                        </label>
                       )}
+                      <label className="flex items-center gap-2">
+                        <span className="t-micro text-muted-foreground">Posts =</span>
+                        <input
+                          type="number"
+                          min={0}
+                          className={`${small} w-24`}
+                          value={c.posts_override ?? ''}
+                          onChange={(e) =>
+                            setPlatform(c.platform, {
+                              posts_override: e.target.value === '' ? null : Math.max(0, Math.round(Number(e.target.value))),
+                            })
+                          }
+                          placeholder={synced ? 'synced' : 'type it'}
+                        />
+                      </label>
                     </>
                   )}
                 </div>
@@ -537,6 +537,35 @@ export function MediaKitEditor() {
               <input type="number" min={1} max={12} className={`${small} w-16`} value={draft.top_posts_limit} onChange={(e) => set('top_posts_limit', Number(e.target.value))} />
             </label>
           )}
+        </div>
+        <div className="flex flex-wrap items-center gap-5 pt-2 border-t border-border">
+          <label className="flex items-center gap-2 pt-3">
+            <input type="checkbox" checked={draft.show_email_list} onChange={(e) => set('show_email_list', e.target.checked)} />
+            <span className="t-micro text-foreground">SHOW EMAIL LIST</span>
+          </label>
+          <label className="flex items-center gap-2 pt-3">
+            <span className="t-micro text-muted-foreground">Subscribers =</span>
+            <input
+              type="number"
+              min={0}
+              className={`${small} w-28`}
+              value={draft.email_subscribers ?? ''}
+              onChange={(e) =>
+                setDraft((d) =>
+                  d
+                    ? {
+                        ...d,
+                        email_subscribers: e.target.value === '' ? null : Math.max(0, Math.round(Number(e.target.value))),
+                        email_subscribers_at: new Date().toISOString(),
+                      }
+                    : d,
+                )
+              }
+              placeholder="type it"
+              aria-label="Email subscribers"
+            />
+          </label>
+          <span className="t-micro text-muted-foreground pt-3">Shows beside total followers, dated the day you enter it.</span>
         </div>
       </section>
 

@@ -53,6 +53,9 @@ export interface MediaKitRow {
   contact_label: string;
   stale_after_days: number;
   tags: string[];
+  email_subscribers: number | null;
+  email_subscribers_at: string | null;
+  show_email_list: boolean;
   view_count: number;
   updated_at: string;
 }
@@ -99,7 +102,7 @@ export interface MediaKitLeadRow {
 const KIT_SELECT =
   'id, user_id, brand_id, slug, is_published, display_name, headline, bio, avatar_url, location, website, ' +
   'platforms, show_top_posts, top_posts_limit, contact_mode, contact_email, contact_url, contact_label, ' +
-  'stale_after_days, tags, view_count, updated_at';
+  'stale_after_days, tags, email_subscribers, email_subscribers_at, show_email_list, view_count, updated_at';
 
 const RATE_SELECT = 'id, label, description, price_cents, price_prefix, currency, platform, sort_order, is_visible, is_bundle';
 
@@ -122,7 +125,9 @@ function defaultConfig(platform: string): KitPlatformConfig {
     platform,
     visible: true,
     show_followers: true,
-    show_growth: SYNCED_FOLLOWER_PLATFORMS.has(platform),
+    // Off by default: a dip reads badly to a brand, so growth is something a
+    // creator opts into, not something they find on their page.
+    show_growth: false,
     show_engagement: true,
     show_avg_views: true,
     followers_override: null,
@@ -318,6 +323,9 @@ function asKit(row: Record<string, unknown>): MediaKitRow {
     ...(row as unknown as MediaKitRow),
     platforms: normalizeConfigs(row.platforms, []),
     tags: Array.isArray(row.tags) ? (row.tags as string[]) : [],
+    email_subscribers: typeof row.email_subscribers === 'number' ? row.email_subscribers : null,
+    email_subscribers_at: typeof row.email_subscribers_at === 'string' ? row.email_subscribers_at : null,
+    show_email_list: row.show_email_list !== false,
   };
 }
 
@@ -347,7 +355,7 @@ export type KitPatch = Partial<
     MediaKitRow,
     | 'slug' | 'is_published' | 'display_name' | 'headline' | 'bio' | 'avatar_url' | 'location' | 'website'
     | 'platforms' | 'show_top_posts' | 'top_posts_limit' | 'contact_mode' | 'contact_email' | 'contact_url'
-    | 'contact_label' | 'stale_after_days' | 'tags'
+    | 'contact_label' | 'stale_after_days' | 'tags' | 'email_subscribers' | 'email_subscribers_at' | 'show_email_list'
   >
 >;
 

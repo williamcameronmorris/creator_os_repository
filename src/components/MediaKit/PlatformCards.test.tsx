@@ -58,3 +58,20 @@ describe('PlatformCards fallback', () => {
     expect(container.textContent).toContain('TikTok median views');
   });
 });
+
+describe('PlatformCards email list', () => {
+  it('shows the email list beside the total, dated', () => {
+    const { container } = render(
+      <PlatformCards total={142565} platforms={[platform()]} emailList={{ subscribers: 20000, as_of: '2026-12-05T20:00:00Z' }} />,
+    );
+    const text = container.textContent ?? '';
+    expect(text).toContain('EMAIL SUBSCRIBERS');
+    expect(text).toContain('20K');
+    expect(text).toContain('as of Dec 5, 2026');
+  });
+
+  it('leaves it out when there is none', () => {
+    const { container } = render(<PlatformCards total={142565} platforms={[platform()]} emailList={null} />);
+    expect(container.textContent).not.toContain('EMAIL SUBSCRIBERS');
+  });
+});

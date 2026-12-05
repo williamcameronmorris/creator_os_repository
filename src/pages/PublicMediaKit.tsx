@@ -89,7 +89,7 @@ export function PublicMediaKit() {
       <KitHero kit={kit} slug={slug} />
 
       <div className="max-w-5xl mx-auto px-5 sm:px-8 py-12 sm:py-16 space-y-16 sm:space-y-20">
-        <PlatformCards platforms={kit.platforms} total={kit.totals.followers} />
+        <PlatformCards platforms={kit.platforms} total={kit.totals.followers} emailList={k.email_list} />
 
         {k.bio && (
           <KitSection index={next()} title="About" accent="me">

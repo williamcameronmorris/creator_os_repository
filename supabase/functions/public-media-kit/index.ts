@@ -93,6 +93,9 @@ interface KitRow {
   stale_after_days: number;
   theme: string;
   tags: string[] | null;
+  email_subscribers: number | null;
+  email_subscribers_at: string | null;
+  show_email_list: boolean | null;
 }
 
 interface MetricRow {
@@ -119,7 +122,8 @@ interface PostRow {
 
 const KIT_COLUMNS =
   "id, brand_id, user_id, slug, display_name, headline, bio, avatar_url, location, website, platforms, " +
-  "show_top_posts, top_posts_limit, contact_mode, contact_email, contact_url, contact_label, stale_after_days, theme, tags";
+  "show_top_posts, top_posts_limit, contact_mode, contact_email, contact_url, contact_label, stale_after_days, theme, tags, " +
+  "email_subscribers, email_subscribers_at, show_email_list";
 
 /** Case-insensitive exact match. `_` is a LIKE wildcard, so escape it. */
 async function findKit(supabase: SupabaseClient, slug: string): Promise<KitRow | null> {
@@ -243,14 +247,17 @@ async function buildPayload(supabase: SupabaseClient, kit: KitRow) {
     let followers_source: "synced" | "manual" | null = null;
     let followers_as_of: string | null = null;
     if (cfg.show_followers !== false) {
-      if (fresh) {
-        followers = fresh.followers_count;
-        followers_source = "synced";
-        followers_as_of = fresh.date;
-      } else if (typeof cfg.followers_override === "number" && cfg.followers_override > 0) {
+      // A figure the creator typed wins over the sync: they typed it because
+      // the synced one is wrong or missing (a direct grant on the wrong
+      // channel, say), and it is dated on the page either way.
+      if (typeof cfg.followers_override === "number" && cfg.followers_override > 0) {
         followers = Math.round(cfg.followers_override);
         followers_source = "manual";
         followers_as_of = cfg.followers_override_at ?? null;
+      } else if (fresh) {
+        followers = fresh.followers_count;
+        followers_source = "synced";
+        followers_as_of = fresh.date;
       } else if (followersRow) {
         // Stale but real. stats_stale tells the page to date it.
         followers = followersRow.followers_count;
@@ -290,12 +297,13 @@ async function buildPayload(supabase: SupabaseClient, kit: KitRow) {
       ? round1(Number(erRow.avg_engagement_rate))
       : null;
 
-    // All-time post count comes from a direct grant (Instagram, YouTube) or the
-    // creator's own figure. The number of posts WE have synced is not the same
-    // thing and must not be shown as if it were.
-    const total_posts: number | null = latest?.total_posts && latest.total_posts > 0
-      ? latest.total_posts
-      : typeof cfg.posts_override === "number" && cfg.posts_override > 0 ? Math.round(cfg.posts_override) : null;
+    // All-time post count comes from the creator's own figure or a direct grant
+    // (Instagram, YouTube); the typed figure wins, as with followers. The number
+    // of posts WE have synced is not the same thing and must not be shown as if
+    // it were.
+    const total_posts: number | null = typeof cfg.posts_override === "number" && cfg.posts_override > 0
+      ? Math.round(cfg.posts_override)
+      : latest?.total_posts && latest.total_posts > 0 ? latest.total_posts : null;
     const as_of = latest?.date ?? null;
     if (as_of && (!newestStatDate || as_of > newestStatDate)) newestStatDate = as_of;
 
@@ -393,6 +401,9 @@ async function buildPayload(supabase: SupabaseClient, kit: KitRow) {
       website: kit.website || profile.website || null,
       theme: kit.theme,
       tags: cleanTags(kit.tags),
+      email_list: kit.show_email_list !== false && typeof kit.email_subscribers === "number" && kit.email_subscribers > 0
+        ? { subscribers: Math.round(kit.email_subscribers), as_of: kit.email_subscribers_at }
+        : null,
       contact: {
         mode: kit.contact_mode,
         label: kit.contact_label,

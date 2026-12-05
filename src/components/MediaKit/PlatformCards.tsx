@@ -1,5 +1,5 @@
 import { ArrowUpRight, AtSign } from 'lucide-react';
-import { fmtCompact, listJoin, type PublicKitPlatform } from '../../lib/mediaKit';
+import { fmtCompact, fmtDate, listJoin, type PublicKit, type PublicKitPlatform } from '../../lib/mediaKit';
 import { PLATFORM_ICONS, platformLabel } from './platformMeta';
 
 /**
@@ -9,18 +9,41 @@ import { PLATFORM_ICONS, platformLabel } from './platformMeta';
  * figure, and the line under it says which, so nobody reads 153K as "across
  * all seven".
  */
-export function PlatformCards({ platforms, total }: { platforms: PublicKitPlatform[]; total: number }) {
-  if (platforms.length === 0) return null;
+export function PlatformCards({
+  platforms,
+  total,
+  emailList,
+}: {
+  platforms: PublicKitPlatform[];
+  total: number;
+  emailList?: PublicKit['kit']['email_list'];
+}) {
+  if (platforms.length === 0 && !emailList) return null;
   const counted = platforms.filter((p) => p.followers != null && p.followers > 0).map((p) => platformLabel(p.platform));
   return (
     <section className="space-y-6">
-      {total > 0 && (
-        <div>
-          <p className="t-micro">TOTAL FOLLOWERS</p>
-          <div className="font-bold tabular-nums tracking-tight leading-none mt-2 text-7xl sm:text-8xl" style={{ color: 'var(--foreground)' }}>
-            {fmtCompact(total)}
-          </div>
-          {counted.length > 1 && <p className="text-sm text-muted-foreground mt-3">Across {listJoin(counted)}.</p>}
+      {(total > 0 || emailList) && (
+        <div className="flex flex-wrap items-end gap-x-14 gap-y-8">
+          {total > 0 && (
+            <div>
+              <p className="t-micro">TOTAL FOLLOWERS</p>
+              <div className="font-bold tabular-nums tracking-tight leading-none mt-2 text-7xl sm:text-8xl" style={{ color: 'var(--foreground)' }}>
+                {fmtCompact(total)}
+              </div>
+              {counted.length > 1 && <p className="text-sm text-muted-foreground mt-3">Across {listJoin(counted)}.</p>}
+            </div>
+          )}
+          {emailList && (
+            <div>
+              <p className="t-micro">EMAIL SUBSCRIBERS</p>
+              <div className="font-bold tabular-nums tracking-tight leading-none mt-2 text-7xl sm:text-8xl" style={{ color: 'var(--accent)' }}>
+                {fmtCompact(emailList.subscribers)}
+              </div>
+              <p className="text-sm text-muted-foreground mt-3">
+                Newsletter list{emailList.as_of ? `, as of ${fmtDate(emailList.as_of)}` : ''}.
+              </p>
+            </div>
+          )}
         </div>
       )}
       <ul className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">

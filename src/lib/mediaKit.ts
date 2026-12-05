@@ -81,6 +81,8 @@ export interface PublicKit {
     theme: string;
     /** Niche chips under the name. Optional: older functions don't send it. */
     tags?: string[];
+    /** Newsletter size the creator typed, when shown. Optional: older functions don't send it. */
+    email_list?: { subscribers: number; as_of: string | null } | null;
     contact: { mode: 'form' | 'email' | 'link'; label: string; email: string | null; url: string | null };
   };
   totals: { followers: number };
