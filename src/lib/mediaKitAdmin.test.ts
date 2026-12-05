@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   slugFromName, normalizeConfigs, dollarsToCents, centsToDollars, friendlyKitError, SLUG_RE, KIT_PLATFORMS,
-  normalizeLink, cleanPartners, DEAL_TYPES, type MediaKitPartnerRow,
+  normalizeLink, cleanPartners, parseTags, DEAL_TYPES, type MediaKitPartnerRow,
 } from './mediaKitAdmin';
 
 describe('media kit admin helpers', () => {
@@ -109,5 +109,14 @@ describe('media kit partners', () => {
     expect(p.deal_type).toBeNull();
     expect(p.year).toBeNull();
     expect(DEAL_TYPES).toEqual(['ugc', 'sponsorship', 'affiliate', 'gifted']);
+  });
+});
+
+describe('media kit tags', () => {
+  it('reads comma-separated tags the way the page will show them', () => {
+    expect(parseTags('Guitar gear, tone demos ,, Guitar Gear')).toEqual(['Guitar gear', 'tone demos']);
+    expect(parseTags('')).toEqual([]);
+    expect(parseTags('a,b,c,d,e,f,g,h')).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+    expect(parseTags('x'.repeat(40))[0]).toHaveLength(24);
   });
 });

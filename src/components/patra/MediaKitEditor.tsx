@@ -8,7 +8,7 @@ import { MediaKitLeads } from './MediaKitLeads';
 import { platformLabel } from '../MediaKit/platformMeta';
 import {
   centsToDollars, createKit, DEAL_TYPES, dollarsToCents, kitUrl, listPartners, listRates, loadKit, normalizeConfigs,
-  normalizeLink, saveKit, savePartners, saveRates, slugFromName, SLUG_RE, SYNCED_FOLLOWER_PLATFORMS, uploadKitAvatar, uploadPartnerLogo,
+  normalizeLink, parseTags, saveKit, savePartners, saveRates, slugFromName, SLUG_RE, SYNCED_FOLLOWER_PLATFORMS, uploadKitAvatar, uploadPartnerLogo,
   type ContactMode, type KitPlatformConfig, type MediaKitPartnerRow, type MediaKitRateRow, type MediaKitRow,
 } from '../../lib/mediaKitAdmin';
 import { DEAL_TYPE_LABEL, type DealType } from '../../lib/mediaKit';
@@ -50,6 +50,7 @@ export function MediaKitEditor() {
   const [uploadingLogo, setUploadingLogo] = useState<string | null>(null);
   const logoRef = useRef<HTMLInputElement>(null);
   const logoTarget = useRef<string | null>(null);
+  const [tagsText, setTagsText] = useState('');
   const [newSlug, setNewSlug] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -68,6 +69,7 @@ export function MediaKitEditor() {
       if (k) {
         const normalized = { ...k, platforms: normalizeConfigs(k.platforms, connectedPlatforms) };
         setDraft(normalized);
+        setTagsText(k.tags.join(', '));
         const r = await listRates(k.id);
         setRates(r);
         setSavedRates(r);
@@ -165,10 +167,12 @@ export function MediaKitEditor() {
         contact_email: draft.contact_email?.trim() || null,
         contact_url: draft.contact_url?.trim() || null,
         contact_label: draft.contact_label?.trim() || 'Contact for collabs',
+        tags: parseTags(tagsText),
       });
       const nextRates = await saveRates(kit, rates, deletedRateIds);
       setKit(saved);
       setDraft({ ...saved, platforms: normalizeConfigs(saved.platforms, connectedPlatforms) });
+      setTagsText(saved.tags.join(', '));
       setRates(nextRates);
       setSavedRates(nextRates);
       setDeletedRateIds([]);
@@ -234,7 +238,7 @@ export function MediaKitEditor() {
   const addRate = () =>
     setRates((rs) => [
       ...rs,
-      { label: '', description: null, price_cents: null, price_prefix: null, currency: 'USD', platform: null, sort_order: rs.length, is_visible: true },
+      { label: '', description: null, price_cents: null, price_prefix: null, currency: 'USD', platform: null, sort_order: rs.length, is_visible: true, is_bundle: false },
     ]);
   const removeRate = (i: number) =>
     setRates((rs) => {
@@ -388,6 +392,20 @@ export function MediaKitEditor() {
             <input className={field} value={draft.headline ?? ''} onChange={(e) => set('headline', e.target.value)} placeholder="One line under your name" maxLength={140} />
           </label>
           <label className="block sm:col-span-2">
+            <span className="t-micro block mb-1.5">Tags</span>
+            <input
+              className={field}
+              value={tagsText}
+              onChange={(e) => {
+                setTagsText(e.target.value);
+                set('tags', parseTags(e.target.value));
+              }}
+              placeholder="Guitar gear, Tone demos, Vintage"
+              maxLength={200}
+            />
+            <span className="t-micro text-muted-foreground block mt-1">Up to six, separated by commas. They show as chips under your name.</span>
+          </label>
+          <label className="block sm:col-span-2">
             <span className="t-micro block mb-1.5">Bio</span>
             <textarea className={`${field} min-h-[90px]`} value={draft.bio ?? ''} onChange={(e) => set('bio', e.target.value)} maxLength={600} />
           </label>
@@ -535,7 +553,7 @@ export function MediaKitEditor() {
         ) : (
           <div className="space-y-3">
             {rates.map((r, i) => (
-              <div key={r.id ?? `new-${i}`} className="grid gap-2 items-center" style={{ gridTemplateColumns: 'minmax(0,1.4fr) minmax(0,1.4fr) 110px 120px 110px auto' }}>
+              <div key={r.id ?? `new-${i}`} className="grid gap-2 items-center" style={{ gridTemplateColumns: 'minmax(0,1.4fr) minmax(0,1.4fr) 110px 120px 110px auto auto' }}>
                 <input className={small} value={r.label} onChange={(e) => setRate(i, { label: e.target.value })} placeholder="IG Reel" maxLength={60} aria-label="Rate label" />
                 <input className={small} value={r.description ?? ''} onChange={(e) => setRate(i, { description: e.target.value })} placeholder="3 stories, 24h" maxLength={120} aria-label="Rate description" />
                 <select className={small} value={r.price_prefix ?? ''} onChange={(e) => setRate(i, { price_prefix: e.target.value || null })} aria-label="Price prefix">
@@ -553,6 +571,10 @@ export function MediaKitEditor() {
                   <option value="">any</option>
                   {draft.platforms.filter((c) => c.visible).map((c) => <option key={c.platform} value={c.platform}>{platformLabel(c.platform)}</option>)}
                 </select>
+                <label className="flex items-center gap-1" title="Set this rate apart as a package offer">
+                  <input type="checkbox" checked={r.is_bundle} onChange={(e) => setRate(i, { is_bundle: e.target.checked })} aria-label="Bundle" />
+                  <span className="t-micro text-muted-foreground">Bundle</span>
+                </label>
                 <div className="flex items-center gap-2">
                   <label className="flex items-center gap-1" title="Show on the page">
                     <input type="checkbox" checked={r.is_visible} onChange={(e) => setRate(i, { is_visible: e.target.checked })} />

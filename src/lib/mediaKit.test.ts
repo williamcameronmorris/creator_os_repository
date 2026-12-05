@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { fmtCompact, fmtPct, fmtMoney, fmtDate } from './mediaKit';
+import { fmtCompact, fmtPct, fmtMoney, fmtDate, listJoin, splitName } from './mediaKit';
 
 describe('media kit formatting', () => {
   it('compacts follower counts the way a brand reads them', () => {
@@ -29,5 +29,20 @@ describe('media kit formatting', () => {
   it('dates a stat without shifting the day', () => {
     expect(fmtDate('2026-07-04')).toBe('Jul 4, 2026');
     expect(fmtDate('2026-09-06T17:20:36.111Z')).toBe('Sep 6, 2026');
+  });
+});
+
+describe('media kit wording', () => {
+  it('joins platform names with the Oxford comma', () => {
+    expect(listJoin([])).toBe('');
+    expect(listJoin(['Instagram'])).toBe('Instagram');
+    expect(listJoin(['Instagram', 'YouTube'])).toBe('Instagram and YouTube');
+    expect(listJoin(['Instagram', 'YouTube', 'Facebook'])).toBe('Instagram, YouTube, and Facebook');
+  });
+
+  it('splits a name so only the last word takes the accent', () => {
+    expect(splitName('Guitar Dave')).toEqual({ lead: 'Guitar', last: 'Dave' });
+    expect(splitName('  Cam  ')).toEqual({ lead: 'Cam', last: '' });
+    expect(splitName('The Amplified Creator')).toEqual({ lead: 'The Amplified', last: 'Creator' });
   });
 });

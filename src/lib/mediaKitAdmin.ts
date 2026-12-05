@@ -52,6 +52,7 @@ export interface MediaKitRow {
   contact_url: string | null;
   contact_label: string;
   stale_after_days: number;
+  tags: string[];
   view_count: number;
   updated_at: string;
 }
@@ -66,6 +67,7 @@ export interface MediaKitRateRow {
   platform: string | null;
   sort_order: number;
   is_visible: boolean;
+  is_bundle: boolean;
 }
 
 export interface MediaKitPartnerRow {
@@ -97,9 +99,9 @@ export interface MediaKitLeadRow {
 const KIT_SELECT =
   'id, user_id, brand_id, slug, is_published, display_name, headline, bio, avatar_url, location, website, ' +
   'platforms, show_top_posts, top_posts_limit, contact_mode, contact_email, contact_url, contact_label, ' +
-  'stale_after_days, view_count, updated_at';
+  'stale_after_days, tags, view_count, updated_at';
 
-const RATE_SELECT = 'id, label, description, price_cents, price_prefix, currency, platform, sort_order, is_visible';
+const RATE_SELECT = 'id, label, description, price_cents, price_prefix, currency, platform, sort_order, is_visible, is_bundle';
 
 const PARTNER_SELECT = 'id, name, logo_url, website_url, deal_type, year, post_url, sort_order, is_visible';
 
@@ -213,6 +215,26 @@ function uploadedUrl(u: string | null): string | null {
   }
 }
 
+export const MAX_KIT_TAGS = 6;
+
+/**
+ * "Guitar gear, tone demos ,, Gear" → ['Guitar gear', 'tone demos'].
+ * Comma-separated, trimmed, de-duplicated without regard to case, at most six
+ * of at most 24 characters. Mirrors the public function's cleanTags.
+ */
+export function parseTags(input: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of input.split(',')) {
+    const t = raw.trim().replace(/\s+/g, ' ').slice(0, 24).trim();
+    if (!t || seen.has(t.toLowerCase())) continue;
+    seen.add(t.toLowerCase());
+    out.push(t);
+    if (out.length >= MAX_KIT_TAGS) break;
+  }
+  return out;
+}
+
 /**
  * Partner rows as saved: blank names dropped, text trimmed, links normalized,
  * order taken from the list. Throws with a sentence the creator can act on
@@ -292,7 +314,11 @@ export function friendlyKitError(err: { code?: string; message?: string } | null
 }
 
 function asKit(row: Record<string, unknown>): MediaKitRow {
-  return { ...(row as unknown as MediaKitRow), platforms: normalizeConfigs(row.platforms, []) };
+  return {
+    ...(row as unknown as MediaKitRow),
+    platforms: normalizeConfigs(row.platforms, []),
+    tags: Array.isArray(row.tags) ? (row.tags as string[]) : [],
+  };
 }
 
 export async function loadKit(brandId: string): Promise<MediaKitRow | null> {
@@ -321,7 +347,7 @@ export type KitPatch = Partial<
     MediaKitRow,
     | 'slug' | 'is_published' | 'display_name' | 'headline' | 'bio' | 'avatar_url' | 'location' | 'website'
     | 'platforms' | 'show_top_posts' | 'top_posts_limit' | 'contact_mode' | 'contact_email' | 'contact_url'
-    | 'contact_label' | 'stale_after_days'
+    | 'contact_label' | 'stale_after_days' | 'tags'
   >
 >;
 
@@ -366,6 +392,7 @@ export async function saveRates(
       platform: r.platform || null,
       sort_order: i,
       is_visible: r.is_visible,
+      is_bundle: !!r.is_bundle,
     }));
   if (rows.length === 0) return [];
   const { data, error } = await supabase.from('media_kit_rates').upsert(rows, { onConflict: 'id' }).select(RATE_SELECT);

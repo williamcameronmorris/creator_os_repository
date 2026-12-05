@@ -32,7 +32,7 @@ describe('PartnerList', () => {
     const items = Array.from(container.querySelectorAll('li')).map((li) => li.textContent);
     expect(items).toHaveLength(3);
     expect(items[0]).toContain('Fender');
-    expect(items[0]).toContain('SPONSORSHIP · 2026');
+    expect(items[0]).toContain('Sponsorship · 2026');
     expect(items[1]).toContain('UGC');
     expect(items[2]).toBe('Veritas Guitars');
   });

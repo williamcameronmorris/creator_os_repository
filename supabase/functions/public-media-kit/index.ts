@@ -3,6 +3,7 @@ import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { signMediaUrls } from "../_shared/media.ts";
 import { optionalUser } from "../_shared/auth.ts";
 import { MAX_PARTNERS, toPublicPartners, type PartnerRow } from "./partners.ts";
+import { cleanTags, postTitle } from "./format.ts";
 
 /**
  * public-media-kit
@@ -91,6 +92,7 @@ interface KitRow {
   contact_label: string;
   stale_after_days: number;
   theme: string;
+  tags: string[] | null;
 }
 
 interface MetricRow {
@@ -111,11 +113,13 @@ interface PostRow {
   views: number | null;
   likes: number | null;
   comments: number | null;
+  title: string | null;
+  caption: string | null;
 }
 
 const KIT_COLUMNS =
   "id, brand_id, user_id, slug, display_name, headline, bio, avatar_url, location, website, platforms, " +
-  "show_top_posts, top_posts_limit, contact_mode, contact_email, contact_url, contact_label, stale_after_days, theme";
+  "show_top_posts, top_posts_limit, contact_mode, contact_email, contact_url, contact_label, stale_after_days, theme, tags";
 
 /** Case-insensitive exact match. `_` is a LIKE wildcard, so escape it. */
 async function findKit(supabase: SupabaseClient, slug: string): Promise<KitRow | null> {
@@ -181,7 +185,7 @@ async function buildPayload(supabase: SupabaseClient, kit: KitRow) {
     visible.length
       ? supabase
         .from("content_posts")
-        .select("id, platform, platform_post_id, platform_url, thumbnail_url, published_at, views, likes, comments")
+        .select("id, platform, platform_post_id, platform_url, thumbnail_url, published_at, views, likes, comments, title, caption")
         .eq("brand_id", kit.brand_id)
         .eq("status", "published")
         .in("platform", visible)
@@ -191,7 +195,7 @@ async function buildPayload(supabase: SupabaseClient, kit: KitRow) {
       : Promise.resolve({ data: [] as PostRow[], error: null }),
     supabase
       .from("media_kit_rates")
-      .select("label, description, price_cents, price_prefix, currency, platform")
+      .select("label, description, price_cents, price_prefix, currency, platform, is_bundle")
       .eq("media_kit_id", kit.id)
       .eq("is_visible", true)
       .order("sort_order", { ascending: true }),
@@ -337,6 +341,9 @@ async function buildPayload(supabase: SupabaseClient, kit: KitRow) {
           published_at: x.published_at,
           metric_label,
           metric_value,
+          views: views > 0 ? views : null,
+          likes: (x.likes ?? 0) > 0 ? x.likes : null,
+          title: postTitle(x.title, x.caption),
         };
       })
       .sort((a, b) => b.metric_value - a.metric_value);
@@ -385,6 +392,7 @@ async function buildPayload(supabase: SupabaseClient, kit: KitRow) {
       location: kit.location,
       website: kit.website || profile.website || null,
       theme: kit.theme,
+      tags: cleanTags(kit.tags),
       contact: {
         mode: kit.contact_mode,
         label: kit.contact_label,

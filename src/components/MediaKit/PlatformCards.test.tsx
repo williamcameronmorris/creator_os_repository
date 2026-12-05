@@ -1,0 +1,50 @@
+import { describe, it, expect } from 'vitest';
+import { render } from '@testing-library/react';
+import { PlatformCards } from './PlatformCards';
+import type { PublicKitPlatform } from '../../lib/mediaKit';
+
+const platform = (over: Partial<PublicKitPlatform> = {}): PublicKitPlatform => ({
+  platform: 'instagram',
+  handle: 'gibsunday',
+  url: 'https://instagram.com/gibsunday',
+  followers: 143000,
+  followers_source: 'synced',
+  followers_as_of: null,
+  growth_30d_pct: null,
+  engagement_rate: null,
+  total_posts: null,
+  median_views: null,
+  as_of: null,
+  ...over,
+});
+
+describe('PlatformCards', () => {
+  it('shows the total and says which platforms it counts', () => {
+    const { container } = render(
+      <PlatformCards
+        total={153800}
+        platforms={[
+          platform(),
+          platform({ platform: 'youtube', followers: 108, url: null }),
+          platform({ platform: 'tiktok', followers: null }),
+          platform({ platform: 'facebook', followers: 10700 }),
+        ]}
+      />,
+    );
+    const text = container.textContent ?? '';
+    expect(text).toContain('154K');
+    expect(text).toContain('Across Instagram, YouTube, and Facebook.');
+    expect(text).toContain('YouTube subscribers');
+    expect(container.querySelectorAll('li')).toHaveLength(4);
+    expect(container.querySelectorAll('a')).toHaveLength(3);
+  });
+
+  it('leaves the total out when no platform has a follower count', () => {
+    const { container } = render(<PlatformCards total={0} platforms={[platform({ followers: null })]} />);
+    expect(container.textContent).not.toContain('TOTAL FOLLOWERS');
+  });
+
+  it('renders nothing with no platforms', () => {
+    expect(render(<PlatformCards total={0} platforms={[]} />).container.innerHTML).toBe('');
+  });
+});
